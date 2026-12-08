@@ -28,7 +28,7 @@ public class Renderer : UiElementBase, IRenderer, IEventSink
         {
             X = _mapview.Width + 1,
             Y = 1,
-            Width = _canvas.Width - _mapview.Width,
+            Width = Math.Max(0, _canvas.Width - (_mapview.Width + 1)),
             Height = _canvas.Height - 1
         };
         Textbox = new TextBox(evtQueue)
@@ -188,7 +188,7 @@ public class Renderer : UiElementBase, IRenderer, IEventSink
         _mapview.Width = (int)(_canvas.Width * 0.7);
         _mapview.Height = _canvas.Height - 1;
         LogArea.X = _mapview.Width + 1;
-        LogArea.Width = _canvas.Width - _mapview.Width;
+        LogArea.Width = Math.Max(0, _canvas.Width - (_mapview.Width + 1));
         LogArea.Height = _canvas.Height - 1;
         Textbox.Y = _mapview.Height - 1;
         Textbox.Width = _mapview.Width;

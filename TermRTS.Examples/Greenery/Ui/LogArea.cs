@@ -1,3 +1,4 @@
+using System.Text;
 using TermRTS.Data;
 using TermRTS.Event;
 using TermRTS.Io;
@@ -7,19 +8,25 @@ using TermRTS.Ui;
 namespace TermRTS.Examples.Greenery.Ui;
 
 // TODO: Implementation Ideas
-//       - RingBuffer, containing lines of text
-//       - Method for adding new text into buffer
 //       - make it scrollable?
 // TODO: Move log area to the bottom of the screen?
 public class LogArea(int capacity) : UiElementBase, IEventSink
 {
+    #region Types
+
+    private readonly record struct LogEntry(string Message, bool IsAltBg);
+
+    private readonly record struct LogLine(string Text, bool IsAltBg);
+
+    #endregion
+
     #region IEventSink Members
 
     public void ProcessEvent(IEvent evt)
     {
         if (evt is not Event<SystemLog>(var logContent)) return;
-        var paddedLineWidth = Width + PaddingLeft + PaddingRight;
-        AddLogEntry(paddedLineWidth, logContent.Content);
+
+        AddLogEntry(Width, logContent.Content);
         IsRequireRender = true;
     }
 
@@ -27,77 +34,97 @@ public class LogArea(int capacity) : UiElementBase, IEventSink
 
     #region Fields
 
-    private const int PaddingTop = 1;
-    private const int PaddingLeft = 1;
-    private const int PaddingRight = 1;
-    private const int PaddingBottom = 1;
-
     private static readonly ConsoleColor DefaultFg = ConsoleColor.Gray;
     private static readonly ConsoleColor DefaultBg = ConsoleColor.Black;
+    private static readonly ConsoleColor AltBg = ConsoleColor.DarkGray;
 
-    private RingBuffer<string> _buffer = new(capacity);
+    private RingBuffer<LogEntry> _entries = new(Math.Max(capacity, 1));
+    private RingBuffer<LogLine> _buffer = new(Math.Max(capacity, 1));
+    private bool _isAltBg;
 
     #endregion
 
     #region Public Methods
 
     /// <summary>
-    ///     Adds a log entry to the log. Depending on length, it may be distributed over several lines.
+    ///     Adds a log entry to the log. Depending on length and newlines, it may be distributed over several lines.
     /// </summary>
-    /// <exception cref="NotImplementedException"></exception>
     public void AddLogEntry(int lineWidth, string message)
     {
-        // TODO: Create algorithm to distribute the string into the current layout.
-        var logEntryLine = ""; // + Cp437.Greater + Cp437.WhiteSpace;
-        const int promptSpace = 2;
-        var currentLineWidth = promptSpace; // prompt size
-        var wordArray = message.Split([' '], StringSplitOptions.RemoveEmptyEntries);
-        var words = new RingBuffer<string>(wordArray.Length, wordArray);
-        while (words.Size > 0)
-        {
-            var word = words.Front();
-            words.PopFront();
-            // word is too long for the entire line
-            if (word.Length > lineWidth + promptSpace)
-            {
-                // split the word
-                var head = word[..(lineWidth + promptSpace)];
-                // put the rest back on the buffer
-                var tail = word[(lineWidth + promptSpace)..];
-                words.PushFront(tail);
-                // continue with the front
-                word = head;
-            }
-
-            // word does not fit into the current line anymore either
-            if (word.Length > lineWidth - currentLineWidth)
-            {
-                var head = word[..(lineWidth - currentLineWidth)];
-                var tail = word[(lineWidth - currentLineWidth)..];
-                words.PushFront(tail);
-                word = head;
-                // finish this line and create a new one
-                _buffer.PushBack(logEntryLine);
-                logEntryLine = word + Cp437.WhiteSpace;
-                currentLineWidth = word.Length + 1;
-            }
-            else
-            {
-                // TODO: Performance - use a string builder
-                logEntryLine += word + Cp437.WhiteSpace;
-                currentLineWidth += word.Length + 1;
-            }
-        }
-
-        _buffer.PushBack(logEntryLine);
+        _isAltBg = !_isAltBg;
+        var entry = new LogEntry(message, _isAltBg);
+        _entries.PushBack(entry);
+        AppendWrappedEntry(lineWidth, entry);
     }
 
     public void UpdateLayout(int newWidth, int newHeight)
     {
-        var messages = _buffer.ToArray();
-        _buffer = new RingBuffer<string>(Math.Max(newHeight, 1));
-        var paddedLineWidth = newWidth + PaddingLeft + PaddingRight;
-        foreach (var msg in messages) AddLogEntry(paddedLineWidth, msg);
+        var targetCapacity = Math.Max(newHeight, 1);
+        var entries = _entries.ToArray();
+        if (targetCapacity > _entries.Capacity)
+        {
+            _entries = new RingBuffer<LogEntry>(targetCapacity);
+            foreach (var entry in entries) _entries.PushBack(entry);
+        }
+
+        _buffer = new RingBuffer<LogLine>(targetCapacity);
+        foreach (var entry in entries) AppendWrappedEntry(newWidth, entry);
+    }
+
+    #endregion
+
+    #region Private Methods
+
+    private void AppendWrappedEntry(int lineWidth, LogEntry entry)
+    {
+        var maxWidth = Math.Max(lineWidth, 1);
+        var normalized = entry.Message.Replace("\r\n", "\n").TrimEnd('\n');
+        var paragraphs = normalized.Split('\n');
+
+        foreach (var paragraph in paragraphs)
+        {
+            var words = paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                _buffer.PushBack(new LogLine(string.Empty, entry.IsAltBg));
+                continue;
+            }
+
+            var currentLine = new StringBuilder();
+            foreach (var rawWord in words)
+            {
+                var word = rawWord;
+                while (word.Length > 0)
+                {
+                    if (currentLine.Length == 0)
+                    {
+                        if (word.Length <= maxWidth)
+                        {
+                            currentLine.Append(word);
+                            word = string.Empty;
+                        }
+                        else
+                        {
+                            _buffer.PushBack(new LogLine(word[..maxWidth], entry.IsAltBg));
+                            word = word[maxWidth..];
+                        }
+                    }
+                    else if (currentLine.Length + 1 + word.Length <= maxWidth)
+                    {
+                        currentLine.Append(' ').Append(word);
+                        word = string.Empty;
+                    }
+                    else
+                    {
+                        _buffer.PushBack(new LogLine(currentLine.ToString(), entry.IsAltBg));
+                        currentLine.Clear();
+                    }
+                }
+            }
+
+            if (currentLine.Length > 0)
+                _buffer.PushBack(new LogLine(currentLine.ToString(), entry.IsAltBg));
+        }
     }
 
     #endregion
@@ -115,20 +142,26 @@ public class LogArea(int capacity) : UiElementBase, IEventSink
     protected override void RenderSelf(RenderContext ctx)
     {
         var idx = 0;
-        // alternate background color with every new log entry
-        var altBackground = true;
-        foreach (var msg in _buffer)
+        foreach (var line in _buffer)
         {
-            if (msg.Length > 0 && msg[0].Equals(Cp437.Greater)) altBackground = !altBackground;
+            if (idx >= Height) break;
 
-            var bgColor = altBackground ? DefaultBg : ConsoleColor.DarkGray;
-            ctx.Text(0, idx, msg, false, DefaultFg, bgColor);
+            var bgColor = line.IsAltBg ? AltBg : DefaultBg;
+            var text = line.Text;
 
-            // fill the rest of the line with the same background color
-            for (var i = msg.Length; i < Width; i++)
-                ctx.Draw(i, idx, Cp437.WhiteSpace, DefaultFg, bgColor);
+            for (var i = 0; i < Width; i++)
+            {
+                var ch = i < text.Length ? text[i] : Cp437.WhiteSpace;
+                ctx.Draw(i, idx, ch, DefaultFg, bgColor);
+            }
 
             idx++;
+        }
+
+        for (; idx < Height; idx++)
+        {
+            for (var i = 0; i < Width; i++)
+                ctx.Draw(i, idx, Cp437.WhiteSpace, DefaultFg, DefaultBg);
         }
     }
 

@@ -11,7 +11,7 @@ namespace TermRTS.Examples.Greenery.Command;
 /// <param name="EvtQueue">Reference to the <see cref="Scheduler" />'s event queue</param>
 public readonly record struct CommandDispatcher(
     SchedulerEventQueue EvtQueue,
-    Dictionary<string, ICommand> CmdRegistry) : IEventSink
+    CommandRegistry CmdRegistry) : IEventSink
 {
     // Replies
     private const string ErrorEmptyCmd = "< Cannot run empty command";
@@ -66,7 +66,7 @@ public readonly record struct CommandDispatcher(
             return null;
         }
 
-        if (cmdName == null || !CmdRegistry.TryGetValue(cmdName, out var cmd))
+        if (cmdName == null || !CmdRegistry.TryGetCommand(cmdName, out var cmd))
         {
             EmitLog(ErrorUnknownCmd);
             return null;

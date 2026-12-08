@@ -17,13 +17,11 @@ public class HelpCommand : ICommand
     private const string ErrorTooManyArgs = "< Too many arguments!";
     private const string ErrorInvalidCmd = "< Invalid command!";
 
-    private readonly string? _helpOutput;
-    private readonly Dictionary<string, ICommand> _commands;
+    private readonly CommandRegistry _registry;
 
-    public HelpCommand(string? helpOutput, Dictionary<string, ICommand> commands)
+    public HelpCommand(CommandRegistry registry)
     {
-        _helpOutput = helpOutput;
-        _commands = commands;
+        _registry = registry;
     }
 
     /// <inheritdoc />
@@ -52,7 +50,7 @@ public class HelpCommand : ICommand
         if (tokens.Count == 1)
         {
             var sb = new StringBuilder();
-            foreach (var (cmdName, cmdObj) in _commands)
+            foreach (var (cmdName, cmdObj) in _registry.Commands)
             {
                 sb.Append(cmdName).Append(' ').Append(cmdObj.GetDescription()).Append('\n');
             }
@@ -64,8 +62,8 @@ public class HelpCommand : ICommand
         if (cmdToHelp is not { TokenType: TokenType.Identifier })
             return new CommandInitResult(null, ErrorInvalidCmd);
 
-        return _commands.TryGetValue(cmdToHelp.Lexeme, out var cmd)
-            ? new CommandInitResult(this, cmd.GetUsage())
+        return _registry.TryGetCommand(cmdToHelp.Lexeme, out var cmd)
+            ? new CommandInitResult(null, cmd.GetUsage())
             : new CommandInitResult(null, ErrorInvalidCmd);
     }
 

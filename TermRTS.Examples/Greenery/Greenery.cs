@@ -85,17 +85,14 @@ public class Greenery : IRunnableExample
         scheduler.AddEventSink(renderer, typeof(Profile));
 
         // Listen to commands
-        var loadCmd = new LoadCommand();
-        var saveCmd = new SaveCommand();
-        var goCmd = new GoCommand();
-        var commandDict = new Dictionary<string, ICommand>
-        {
-            [loadCmd.GetName()] = loadCmd,
-            [saveCmd.GetName()] = saveCmd,
-            [goCmd.GetName()] = goCmd
-        };
+        var commandRegistry = new CommandRegistry();
+        commandRegistry
+            .Register(new LoadCommand())
+            .Register(new SaveCommand())
+            .Register(new GoCommand())
+            .Register(new HelpCommand(commandRegistry));
         scheduler.AddEventSink(renderer, typeof(MapRenderMode)); // render option events
-        scheduler.AddEventSink(new CommandDispatcher(scheduler.FutureEvents, commandDict),
+        scheduler.AddEventSink(new CommandDispatcher(scheduler.FutureEvents, commandRegistry),
             typeof(CommandInput));
         scheduler.AddEventSink(cmdSystem, typeof(ICommand));
         scheduler.AddEventSink(pathFindingSystem, typeof(Move));
